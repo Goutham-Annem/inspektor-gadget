@@ -112,7 +112,7 @@ int ig_snap_file(struct bpf_iter__task_file *ctx)
 	struct seq_file *seq = ctx->meta->seq;
 	struct task_struct *task = ctx->task;
 	struct file *file = ctx->file;
-	struct gadget_file info;
+	struct gadget_file info = {};
 
 	if (!task || !file)
 		return 0;
@@ -140,10 +140,16 @@ int ig_snap_file(struct bpf_iter__task_file *ctx)
 	if (paths) {
 		char *file_path;
 		file_path = get_path_str(&file->f_path);
-		bpf_probe_read_kernel_str(info.path, sizeof(info.path),
-					  file_path);
+		// On failure info.path stays zeroed (empty string) rather than
+		// carrying stale stack data.
+		if (bpf_probe_read_kernel_str(info.path, sizeof(info.path),
+					      file_path) < 0)
+			info.path[0] = '\0';
 	} else {
-		copy_dentry_name(&file->f_path, info.path, MAX_PATH_LEN);
+		// On failure info.path stays zeroed (empty string).
+		if (copy_dentry_name(&file->f_path, info.path, MAX_PATH_LEN) <
+		    0)
+			info.path[0] = '\0';
 	}
 	bpf_seq_write(seq, &info, sizeof(info));
 	return 0;
